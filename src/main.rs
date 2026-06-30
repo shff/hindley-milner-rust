@@ -1,7 +1,7 @@
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fmt;
 use std::rc::Rc;
-use std::cell::RefCell;
 
 // A type node: None name = unbound type variable, Some name = concrete type.
 // Shared + mutable via Rc<RefCell<>> because unification mutates type variables in place
@@ -16,7 +16,11 @@ struct TypeNodeData {
 type TypeNode = Rc<RefCell<TypeNodeData>>;
 
 fn type_var() -> TypeNode {
-    Rc::new(RefCell::new(TypeNodeData { name: None, argument_types: vec![], result_type: None }))
+    Rc::new(RefCell::new(TypeNodeData {
+        name: None,
+        argument_types: vec![],
+        result_type: None,
+    }))
 }
 
 fn type_node(name: &str, args: Vec<TypeNode>, result: Option<TypeNode>) -> TypeNode {
@@ -39,10 +43,18 @@ fn occurs_in(a: &TypeNode, types: &[TypeNode]) -> bool {
     types.iter().any(|t| occurs_in_type(a, t))
 }
 
-fn fresh_copy(node: &TypeNode, mappings: &mut HashMap<*const RefCell<TypeNodeData>, TypeNode>, non_generic: &[TypeNode]) -> TypeNode {
+fn fresh_copy(
+    node: &TypeNode,
+    mappings: &mut HashMap<*const RefCell<TypeNodeData>, TypeNode>,
+    non_generic: &[TypeNode],
+) -> TypeNode {
     let (name, result, args) = {
         let d = node.borrow();
-        (d.name.clone(), d.result_type.clone(), d.argument_types.clone())
+        (
+            d.name.clone(),
+            d.result_type.clone(),
+            d.argument_types.clone(),
+        )
     };
 
     if name.is_none() {
@@ -54,8 +66,13 @@ fn fresh_copy(node: &TypeNode, mappings: &mut HashMap<*const RefCell<TypeNodeDat
         return Rc::clone(&mappings[&key]);
     }
 
-    let result_copy = result.as_ref().map(|r| fresh_copy(r, mappings, non_generic));
-    let arg_copies = args.iter().map(|a| fresh_copy(a, mappings, non_generic)).collect();
+    let result_copy = result
+        .as_ref()
+        .map(|r| fresh_copy(r, mappings, non_generic));
+    let arg_copies = args
+        .iter()
+        .map(|a| fresh_copy(a, mappings, non_generic))
+        .collect();
     type_node(&name.unwrap(), arg_copies, result_copy)
 }
 
@@ -72,7 +89,11 @@ fn unify(a: &TypeNode, b: &TypeNode) -> Result<(), String> {
         }
         let (new_name, new_result, new_args) = {
             let d = b.borrow();
-            (d.name.clone(), d.result_type.clone(), d.argument_types.clone())
+            (
+                d.name.clone(),
+                d.result_type.clone(),
+                d.argument_types.clone(),
+            )
         };
         let mut d = a.borrow_mut();
         d.name = new_name;
@@ -91,7 +112,10 @@ fn unify(a: &TypeNode, b: &TypeNode) -> Result<(), String> {
             (d.argument_types.clone(), d.result_type.clone())
         };
 
-        if a_name != b_name || a_args.len() != b_args.len() || a_result.is_none() != b_result.is_none() {
+        if a_name != b_name
+            || a_args.len() != b_args.len()
+            || a_result.is_none() != b_result.is_none()
+        {
             return Err(format!("Type mismatch: {:?} vs {:?}", a_name, b_name));
         }
 
@@ -110,18 +134,34 @@ fn unify(a: &TypeNode, b: &TypeNode) -> Result<(), String> {
 enum Node {
     Int(i32),
     Ident(String),
-    Let { name: String, value: Box<Node>, body: Box<Node> },
-    Lambda { args: Vec<String>, body: Box<Node> },
-    Apply { func: Box<Node>, args: Vec<Node> },
+    Let {
+        name: String,
+        value: Box<Node>,
+        body: Box<Node>,
+    },
+    Lambda {
+        args: Vec<String>,
+        body: Box<Node>,
+    },
+    Apply {
+        func: Box<Node>,
+        args: Vec<Node>,
+    },
 }
 
 impl Node {
-    fn find_type(&self, env: &HashMap<String, TypeNode>, non_generic: &[TypeNode]) -> Result<TypeNode, String> {
+    fn find_type(
+        &self,
+        env: &HashMap<String, TypeNode>,
+        non_generic: &[TypeNode],
+    ) -> Result<TypeNode, String> {
         match self {
             Node::Int(_) => Ok(type_node("Integer", vec![], None)),
 
             Node::Ident(name) => {
-                let t = env.get(name).ok_or_else(|| format!("Undefined identifier: {name}"))?;
+                let t = env
+                    .get(name)
+                    .ok_or_else(|| format!("Undefined identifier: {name}"))?;
                 Ok(fresh_copy(t, &mut HashMap::new(), non_generic))
             }
 
@@ -190,13 +230,25 @@ impl fmt::Display for TypeDisplay<'_> {
         match &d.name {
             None => write!(f, "'{:x}", Rc::as_ptr(self.0) as usize & 0xfff),
             Some(n) if n == "lambda" => {
-                let args: Vec<String> = d.argument_types.iter().map(|a| TypeDisplay(a).to_string()).collect();
-                let ret = d.result_type.as_ref().map(|r| TypeDisplay(r).to_string()).unwrap_or_default();
+                let args: Vec<String> = d
+                    .argument_types
+                    .iter()
+                    .map(|a| TypeDisplay(a).to_string())
+                    .collect();
+                let ret = d
+                    .result_type
+                    .as_ref()
+                    .map(|r| TypeDisplay(r).to_string())
+                    .unwrap_or_default();
                 write!(f, "({}) -> {}", args.join(", "), ret)
             }
             Some(n) if d.argument_types.is_empty() => write!(f, "{n}"),
             Some(n) => {
-                let args: Vec<String> = d.argument_types.iter().map(|a| TypeDisplay(a).to_string()).collect();
+                let args: Vec<String> = d
+                    .argument_types
+                    .iter()
+                    .map(|a| TypeDisplay(a).to_string())
+                    .collect();
                 write!(f, "{n}<{}>", args.join(", "))
             }
         }
